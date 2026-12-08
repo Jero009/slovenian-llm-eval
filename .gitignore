@@ -3,4 +3,5 @@ output/*
 **/__pycache__/*
 log.txt
 *.png
-*.csv.venv/
+*.csv
+.venv/

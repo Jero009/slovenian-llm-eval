@@ -100,10 +100,19 @@ account + `huggingface-cli login`, or point that line at an ungated mirror.
 
 ## Troubleshooting
 
-- **Only TriviaQA / NQ Open produce scores** (or `echo`/`logprobs` errors): the 7
-  multiple-choice tasks need the completions endpoint to support `echo=true` with
-  `logprobs`. vLLM supports this; LM Studio depends on version (try updating it).
-  Proxies in front of servers often strip it.
+- **No logprobs support on the server**: run-eval.sh probes the server with a tiny
+  echo+logprobs request before the run. If the server rejects it, it automatically
+  switches to generative versions of the 7 multiple-choice tasks (`*_gen` tasks: the
+  model answers with a letter, scored by exact match). You can force a mode with
+  `FORCE_MODE=mc` or `FORCE_MODE=gen`. Note the two scoring methods are not directly
+  comparable to each other; within one mode, models are comparable. In fallback mode,
+  summarize with `--tasks auto`. Plot with e.g.
+  `--metrics sl_arc_easy_gen_exact_match,sl_triviaqa_exact_match`.
+
+- **`echo`/`logprobs` errors during a run**: the 7 multiple-choice tasks need the
+  completions endpoint to support `echo=true` with `logprobs`. vLLM supports this;
+  LM Studio depends on version (try updating it). The runner probes for this and
+  falls back automatically (see above).
 - **Server not reachable**: check `curl http://<server>:1234/v1/models` from the
   machine running the eval. Windows firewall on the model server is a common blocker.
 - **Matplotlib hangs or saves no plot**: use `MPLBACKEND=Agg` (headless machines have

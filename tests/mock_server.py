@@ -6,24 +6,37 @@ Mimics the two endpoints lm-eval needs:
 
 Loglikelihood responses mimic OpenAI echo behaviour: logprobs cover the full
 prompt plus one generated token (lm-eval slices [ctxlen:-1]).
-Usage: python mock_server.py <port>
+
+Usage: python mock_server.py <port> [--no-logprobs]
+  --no-logprobs: reject echo+logprobs requests with 400 (simulates servers
+  without likelihood support, to test run-eval.sh's generative fallback).
 """
 import json
 import sys
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MODEL_IDS = ["qwen3.5-9b-instruct", "gams3-12b-instruct", "totally-unknown-model"]
 GEN_ANSWER = "Pariz"
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
+    reject_echo = False
+
+    def log_message(self, format, *args):
         pass
 
     def _send(self, payload):
         body = json.dumps(payload).encode()
         self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _reject(self, message, code=400):
+        body = json.dumps({"error": message}).encode()
+        self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -36,7 +49,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send({"error": "not found"})
 
     def do_POST(self):
-        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        try:
+            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        except Exception:
+            self._reject("bad request")
+            return
+
+        if self.reject_echo and req.get("echo"):
+            self._reject("logprobs and echo are not supported")
+            return
+
         prompt = req["prompt"]
         if not isinstance(prompt, str):
             prompt = prompt[0]
@@ -80,4 +102,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 1234
-    HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    Handler.reject_echo = "--no-logprobs" in sys.argv
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

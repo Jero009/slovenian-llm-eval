@@ -16,8 +16,8 @@ def process_file(
 
     path_glob = os.path.join(results_dir, "**", "results*.json")
 
-    tasks_wanted = tasks.split(",")
-    print(f"Tasks to parse: {tasks_wanted}")
+    tasks_wanted = tasks.split(",") if tasks != "auto" else None
+    print(f"Tasks to parse: {tasks_wanted or 'auto (all found)'}")
 
     tasks_set_all = set()
     results = dict()
@@ -30,7 +30,7 @@ def process_file(
         results[model_str] = dict()
         for task_name, task in result_dict["results"].items():
             tasks_set_all.add(task_name)
-            if task_name not in tasks_wanted:
+            if tasks_wanted is not None and task_name not in tasks_wanted:
                 continue
             for metric, value in task.items():
                 key_str = metric.split(",")[0]
@@ -77,7 +77,7 @@ def parse_args():
         "--tasks",
         type=str,
         default="sl_arc_challenge,sl_arc_easy,sl_boolq,sl_hellaswag,sl_nq_open,sl_openbookqa,sl_piqa,sl_triviaqa,sl_winogrande",
-        help="Benchmark tasks to process. Names should be separated with comma and without space. Example: 'sl_arc_challenge,sl_arc_easy,...'",
+        help="Benchmark tasks to process. Names should be separated with comma and without space. Example: 'sl_arc_challenge,sl_arc_easy,...'. Use 'auto' to include every task found in the results.",
     )
     parser.add_argument(
         "--model_order",

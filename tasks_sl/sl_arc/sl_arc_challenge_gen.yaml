@@ -1,0 +1,5 @@
+include: sl_arc_easy_gen.yaml
+tag:
+  - sl_ai2_arc
+task: sl_arc_challenge_gen
+dataset_name: arc_challenge
