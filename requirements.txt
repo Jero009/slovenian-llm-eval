@@ -1,4 +1,4 @@
-lm_eval==0.4.4
+lm_eval[api]==0.4.4
 sentencepiece==0.2.0
 protobuf==5.28.2
 matplotlib==3.9.2
