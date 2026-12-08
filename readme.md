@@ -1,68 +1,116 @@
-## Slovenian LLM Evaluation
+# Slovenian LLM Eval
 
-**Slovenian LLM Eval** is a tool designed to evaluate language models on benchmarks translated into Slovenian. It builds upon EleutherAI's [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness) and extends the work of [gordicaleksa/serbian-llm-eval](https://github.com/gordicaleksa/serbian-llm-eval), which was based on an earlier version of the `lm-evaluation-harness`.
+Evaluates language models on benchmarks translated into Slovenian, **served over an
+OpenAI-compatible API** (LM Studio, vLLM, OpenWebUI, llama.cpp server, ...). No models
+are downloaded or loaded locally: the harness talks to the server's `/v1` endpoints and
+discovers the available models live.
 
-The translated benchmark tasks used in this repository are available in the [cjvt/slovenian-llm-eval](https://huggingface.co/datasets/cjvt/slovenian-llm-eval) dataset.
+Built on EleutherAI's [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness),
+extending [gordicaleksa/serbian-llm-eval](https://github.com/gordicaleksa/serbian-llm-eval).
+Benchmark data: [cjvt/slovenian-llm-eval](https://huggingface.co/datasets/cjvt/slovenian-llm-eval).
 
+## Tasks
 
-### Currently Supported Tasks:
-- ARC Challenge
-- ARC Easy
-- BoolQ
-- HellaSwag
-- NQ Open
-- OpenBookQA
-- PIQA
-- TriviaQA
-- Winogrande
+| Task | Type | Metric |
+|---|---|---|
+| ARC Challenge / Easy | multiple choice | acc, acc_norm |
+| BoolQ | multiple choice | acc |
+| HellaSwag | multiple choice | acc, acc_norm |
+| OpenBookQA | multiple choice | acc, acc_norm |
+| PIQA | multiple choice | acc, acc_norm |
+| Winogrande | multiple choice | acc |
+| TriviaQA | generative | exact_match |
+| NQ Open | generative | exact_match |
 
+## Requirements
 
-### Running against an OpenAI-compatible API (LM Studio, vLLM, OpenWebUI...)
+Any computer with Python **3.10 or 3.11** and `pip`. No conda/anaconda needed, and no
+GPU: the evaluated models stay on the server, this machine only talks to it.
 
-The models are NOT loaded locally. The harness talks to any server exposing the
-OpenAI `/v1` API. Model discovery is live: the runner queries `/v1/models`, you
-select which models to test, and nothing is hardcoded.
+> Avoid Python 3.14 for now: `sentencepiece` has no wheels for it and fails to build.
+> Check with `python3 --version`; on Ubuntu install 3.11 with
+> `sudo apt install python3.11 python3.11-venv` if needed.
+
+## Setup
 
 ```bash
-# 1. Environment
-conda create -n lmeval python=3.10 -y
-conda activate lmeval
-pip install -r requirements.txt
+git clone https://github.com/Jero009/slovenian-llm-eval.git
+cd slovenian-llm-eval
 
-# 2. Point the runner at your server (LM Studio default is http://localhost:1234/v1)
-API_BASE=http://<server>:1234/v1 ./run-eval.sh
-
-#    - it lists the models the server has loaded and you pick by number (or 'all')
-#    - non-interactive: MODELS="gams3,qwen" API_BASE=... ./run-eval.sh
-#    - quick smoke run (NOT comparable to full scores): LIMIT=100 API_BASE=... ./run-eval.sh
-
-# 3. Process and plot
-python process_results.py --results_dir output/<timestamp>
-python plot_results.py --input_file results_parsed.csv
+python3.11 -m venv .venv            # plain venv from the Python standard library
+source .venv/bin/activate
+pip install -r requirements.txt     # downloads torch, ~2 GB, be patient
 ```
 
-#### Configuration
+## Running
 
-- `models.conf` maps each server model id (case-insensitive substring match) to
-  a HuggingFace tokenizer id. The tokenizer is the only thing downloaded from
-  the Hub (a few MB, no weights) and is required because lm-eval must split
-  context from continuation when scoring multiple-choice tasks. Add a line if
-  you host a model not covered there.
-- Env vars: `API_BASE` (default `http://localhost:1234/v1`), `API_KEY`,
-  `BATCH_SIZE` (default 1; larger batching requires the server to accept
-  arrays of prompts), `NUM_CONCURRENT` (default 4), `LIMIT`, `TASKS`, `MODELS`.
+Start LM Studio on the model server, load the models you want to compare, and enable
+its local server (default `http://<server-ip>:1234/v1`), then:
 
-#### Server requirements
+```bash
+API_BASE=http://10.190.x.x:1234/v1 ./run-eval.sh
+```
 
-- `/v1/models` and `/v1/completions` endpoints.
-- The 7 multiple-choice tasks (ARC, BoolQ, HellaSwag, OpenBookQA, PIQA,
-  Winogrande) are scored via loglikelihood, which needs the completions
-  endpoint to support `echo=true` with `logprobs` (vLLM and recent LM Studio
-  do; some proxies do not). If a server does not support this, only the two
-  generative tasks (TriviaQA, NQ Open) will score correctly.
+The script queries the server, lists its loaded models, and asks which ones to test
+(comma-separated numbers or `all`). It maps each model to a tokenizer from
+`models.conf` and runs the 9 tasks.
 
-### Legacy: local HuggingFace models
+Useful variants:
 
-The original workflow (loading HF models with `--model hf` and `--device cuda`)
-is preserved in `run-eval-hf.sh` if you need to evaluate a model that is not
+```bash
+MODELS="gams3,qwen" API_BASE=... ./run-eval.sh   # non-interactive selection
+LIMIT=100 API_BASE=... ./run-eval.sh             # quick smoke run, NOT comparable scores
+TASKS=sl_triviaqa,sl_nq_open ./run-eval.sh       # subset of tasks
+```
+
+Then summarize and plot:
+
+```bash
+python process_results.py --results_dir output/<timestamp>       # writes results_parsed.csv
+MPLBACKEND=Agg python plot_results.py --input_file results_parsed.csv
+```
+
+## Configuration
+
+Environment variables (all optional):
+
+| Var | Default | Meaning |
+|---|---|---|
+| `API_BASE` | `http://localhost:1234/v1` | server base URL |
+| `API_KEY` | `lm-studio` | bearer token, if the server needs one |
+| `BATCH_SIZE` | `1` | keep 1 unless the server accepts prompt arrays |
+| `NUM_CONCURRENT` | `4` | parallel requests to the server |
+| `LIMIT` | full dataset | samples per task (testing only) |
+| `TASKS` | all 9 | comma-separated task list |
+| `MODELS` | interactive | comma-separated substrings of server model ids |
+
+`models.conf` maps server model ids (case-insensitive substring match) to HuggingFace
+tokenizers. The tokenizer is the only thing pulled from the Hub (a few MB, no model
+weights); lm-eval needs it to split context from continuation when scoring
+multiple-choice tasks. If a server model has no line here, it is skipped with a
+warning instead of failing the run. Format:
+
+```
+qwen3.5-9b|Qwen/Qwen3.5-9B
+gams3-12b|cjvt/GaMS3-12B-Instruct
+```
+
+Note: the `google/gemma-*` tokenizer repos are gated on the Hub; you need a free HF
+account + `huggingface-cli login`, or point that line at an ungated mirror.
+
+## Troubleshooting
+
+- **Only TriviaQA / NQ Open produce scores** (or `echo`/`logprobs` errors): the 7
+  multiple-choice tasks need the completions endpoint to support `echo=true` with
+  `logprobs`. vLLM supports this; LM Studio depends on version (try updating it).
+  Proxies in front of servers often strip it.
+- **Server not reachable**: check `curl http://<server>:1234/v1/models` from the
+  machine running the eval. Windows firewall on the model server is a common blocker.
+- **Matplotlib hangs or saves no plot**: use `MPLBACKEND=Agg` (headless machines have
+  no GUI for the plot window).
+
+## Legacy: local HuggingFace models
+
+`run-eval-hf.sh` is the original workflow (loading HF model weights locally with
+`--model hf` and `--device cuda`). Use it only when evaluating a model that is not
 served behind an API.
